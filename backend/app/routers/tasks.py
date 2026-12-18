@@ -18,6 +18,21 @@ router = APIRouter(
 )
 
 
+def _to_task_response(task) -> TaskResponse:
+    return TaskResponse(
+        id=task.id,
+        user_id=task.user_id,
+        title=task.title,
+        description=task.description,
+        status=task.status,
+        priority=task.priority,
+        subject=task.subject,
+        due_date=task.due_date,
+        focus_minutes=task.focus_minutes,
+        subtasks=[st.model_dump() for st in (task.subtasks or [])],
+    )
+
+
 @router.post(
     "",
     response_model=TaskResponse,
@@ -32,15 +47,7 @@ async def create_new_task(
         current_user.id,
     )
 
-    return TaskResponse(
-        id=task.id,
-        user_id=task.user_id,
-        title=task.title,
-        description=task.description,
-        status=task.status,
-        priority=task.priority,
-        due_date=task.due_date,
-    )
+    return _to_task_response(task)
 
 
 @router.get(
@@ -52,18 +59,7 @@ async def get_tasks(
 ):
     tasks = await get_user_tasks(current_user.id)
 
-    return [
-        TaskResponse(
-            id=task.id,
-            user_id=task.user_id,
-            title=task.title,
-            description=task.description,
-            status=task.status,
-            priority=task.priority,
-            due_date=task.due_date,
-        )
-        for task in tasks
-    ]
+    return [_to_task_response(task) for task in tasks]
 
 
 @router.get(
@@ -85,15 +81,7 @@ async def get_single_task(
             detail="Task not found",
         )
 
-    return TaskResponse(
-        id=task.id,
-        user_id=task.user_id,
-        title=task.title,
-        description=task.description,
-        status=task.status,
-        priority=task.priority,
-        due_date=task.due_date,
-    )
+    return _to_task_response(task)
 
 
 @router.put(
@@ -117,15 +105,7 @@ async def update_existing_task(
             detail="Task not found",
         )
 
-    return TaskResponse(
-        id=task.id,
-        user_id=task.user_id,
-        title=task.title,
-        description=task.description,
-        status=task.status,
-        priority=task.priority,
-        due_date=task.due_date,
-    )
+    return _to_task_response(task)
 
 
 @router.delete(

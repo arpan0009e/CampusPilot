@@ -7,6 +7,8 @@ export const ProfileModal = ({ isOpen, onClose }) => {
   const { user, updateProfile, changePassword } = useAuth();
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
+  const [department, setDepartment] = useState('');
+  const [semester, setSemester] = useState('');
   const [avatar, setAvatar] = useState('');
   
   // Password change states
@@ -26,6 +28,8 @@ export const ProfileModal = ({ isOpen, onClose }) => {
     if (user) {
       setName(user.name || '');
       setEmail(user.email || '');
+      setDepartment(user.department || '');
+      setSemester(user.semester || '');
       setAvatar(user.avatar || '');
     }
     // Reset password fields when modal opens/closes
@@ -40,14 +44,25 @@ export const ProfileModal = ({ isOpen, onClose }) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    if (file.size > 2 * 1024 * 1024) {
-      alert('Please choose an image under 2MB.');
+    if (file.size > 5 * 1024 * 1024) {
+      alert('Please choose an image under 5MB.');
       return;
     }
 
     const reader = new FileReader();
     reader.onloadend = () => {
-      setAvatar(reader.result);
+      const img = new Image();
+      img.onload = () => {
+        const maxSize = 256;
+        const scale = Math.min(maxSize / img.width, maxSize / img.height, 1);
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.round(img.width * scale);
+        canvas.height = Math.round(img.height * scale);
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        setAvatar(canvas.toDataURL('image/jpeg', 0.8));
+      };
+      img.src = reader.result;
     };
     reader.readAsDataURL(file);
   };
@@ -83,22 +98,23 @@ export const ProfileModal = ({ isOpen, onClose }) => {
 
     setSaving(true);
     try {
-      // Update profile name/email/avatar
+      // Update profile fields
       await updateProfile({
         name: name.trim(),
         email: email.trim(),
-        avatar
+        department: department.trim() || undefined,
+        semester: semester.trim() || null,
+        avatar: avatar || null,
       });
 
       // Update password if fields filled
       if (showPasswordSection && newPassword) {
         await changePassword(currentPassword, newPassword);
-        setPasswordMsg({ type: 'success', text: 'Profile and password updated successfully!' });
       }
 
       onClose();
     } catch (err) {
-      setPasswordMsg({ type: 'error', text: typeof err === 'string' ? err : 'Failed to update profile.' });
+      setPasswordMsg({ type: 'error', text: typeof err === 'string' ? err : err?.message || 'Failed to update profile.' });
     } finally {
       setSaving(false);
     }
@@ -221,6 +237,30 @@ export const ProfileModal = ({ isOpen, onClose }) => {
             placeholder="student@university.edu" 
             required 
           />
+        </div>
+
+        {/* Department & Semester */}
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
+          <div className="input-group">
+            <label className="input-label">Department</label>
+            <input
+              type="text"
+              className="input-field"
+              value={department}
+              onChange={(e) => setDepartment(e.target.value)}
+              placeholder="Computer Science"
+            />
+          </div>
+          <div className="input-group">
+            <label className="input-label">Semester</label>
+            <input
+              type="text"
+              className="input-field"
+              value={semester}
+              onChange={(e) => setSemester(e.target.value)}
+              placeholder="e.g. 5th"
+            />
+          </div>
         </div>
 
         {/* Password Section Toggle */}

@@ -8,7 +8,7 @@ export const ErrorMessage = ({ message, onRetry }) => (
       <span>{message}</span>
     </div>
     {onRetry && (
-      <button onClick={onRetry} style={{ background: 'none', border: 'underline', color: '#f43f5e', cursor: 'pointer', fontWeight: 600 }}>
+      <button onClick={onRetry} style={{ background: 'none', border: 'none', textDecoration: 'underline', color: '#f43f5e', cursor: 'pointer', fontWeight: 600 }}>
         Retry
       </button>
     )}

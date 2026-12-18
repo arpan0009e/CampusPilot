@@ -1,12 +1,21 @@
 from bson import ObjectId
 
 from backend.app.database.connection import get_database
-from backend.app.models.task import Task
+from backend.app.models.task import Task, TaskSubtask
 
 
 async def create_task(task_data, user_id: str):
     database = get_database()
     tasks_collection = database["tasks"]
+
+    subtasks = [
+        TaskSubtask(
+            title=st.title,
+            completed=st.completed,
+            estimated_minutes=st.estimated_minutes,
+        )
+        for st in (task_data.subtasks or [])
+    ]
 
     task = Task(
         user_id=user_id,
@@ -14,7 +23,10 @@ async def create_task(task_data, user_id: str):
         description=task_data.description,
         status=task_data.status,
         priority=task_data.priority,
+        subject=task_data.subject,
         due_date=task_data.due_date,
+        focus_minutes=task_data.focus_minutes,
+        subtasks=subtasks,
     )
 
     result = await tasks_collection.insert_one(

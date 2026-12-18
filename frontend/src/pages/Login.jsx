@@ -22,7 +22,7 @@ export const Login = () => {
       await login(email, password);
       navigate('/dashboard');
     } catch (err) {
-      setError(err || 'Failed to login');
+      setError(typeof err === 'string' ? err : err?.message || 'Failed to login');
     } finally {
       setLoading(false);
     }

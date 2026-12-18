@@ -26,6 +26,14 @@ class TaskStatus(str, Enum):
     COMPLETED = "completed"
 
 
+class TaskSubtaskItem(BaseModel):
+    """Actionable subtask milestone persisted on a task."""
+
+    title: str = Field(..., min_length=1, max_length=200)
+    completed: bool = False
+    estimated_minutes: Optional[int] = Field(default=None, ge=1, le=600)
+
+
 class TaskBase(BaseModel):
     title: str = Field(
         ...,
@@ -49,6 +57,20 @@ class TaskBase(BaseModel):
         default=TaskStatus.PENDING,
         description="Current progress status",
     )
+    subject: Optional[str] = Field(
+        default=None,
+        max_length=120,
+        description="Course or subject tag",
+    )
+    focus_minutes: int = Field(
+        default=0,
+        ge=0,
+        description="Accumulated focus timer minutes",
+    )
+    subtasks: List[TaskSubtaskItem] = Field(
+        default_factory=list,
+        description="Optional step-by-step subtasks",
+    )
 
 
 class TaskCreate(TaskBase):
@@ -61,6 +83,9 @@ class TaskUpdate(BaseModel):
     priority: Optional[TaskPriority] = None
     due_date: Optional[datetime] = None
     status: Optional[TaskStatus] = None
+    subject: Optional[str] = Field(default=None, max_length=120)
+    focus_minutes: Optional[int] = Field(default=None, ge=0)
+    subtasks: Optional[List[TaskSubtaskItem]] = None
 
 class TaskResponse(TaskBase):
     id: str = Field(..., description="Unique task identifier")

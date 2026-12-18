@@ -5,18 +5,14 @@ import { Message } from '../chat/Message';
 import { Loading } from '../common/Loading';
 import { Sparkles, X, Maximize2, Send } from 'lucide-react';
 
-export const AIPopupWidget = ({ isOpen, onClose }) => {
+export const AIPopupWidget = ({ isOpen, onClose, context = null }) => {
   const navigate = useNavigate();
-  const [messages, setMessages] = useState([]);
+  const [messages, setMessages] = useState(() => chatService.getDefaultMessages());
+  const [sessionId, setSessionId] = useState(null);
+  const [followups, setFollowups] = useState([]);
   const [loading, setLoading] = useState(false);
   const [input, setInput] = useState('');
   const messagesEndRef = useRef(null);
-
-  useEffect(() => {
-    if (isOpen) {
-      chatService.getConversation().then(setMessages);
-    }
-  }, [isOpen]);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -24,33 +20,60 @@ export const AIPopupWidget = ({ isOpen, onClose }) => {
 
   if (!isOpen) return null;
 
-  const handleSend = async (e) => {
-    e.preventDefault();
-    if (!input.trim() || loading) return;
+  const sendText = async (userText) => {
+    if (!userText.trim() || loading) return;
 
-    const userText = input.trim();
-    setInput('');
-
-    // Optimistic user message
-    const userMsg = { id: Date.now().toString(), sender: 'user', text: userText };
-    setMessages(prev => [...prev, userMsg]);
+    const cleanText = userText.trim();
+    const userMsg = { id: `${Date.now()}-u`, sender: 'user', text: cleanText };
+    const streamMsgId = `${Date.now()}-ai`;
+    const priorMessages = messages;
+    setMessages([...priorMessages, userMsg, { id: streamMsgId, sender: 'ai', text: '' }]);
+    setFollowups([]);
     setLoading(true);
 
     try {
-      const aiReply = await chatService.sendMessage(userText);
-      setMessages(prev => [...prev, aiReply]);
-    } catch {
-      setMessages(prev => [
-        ...prev, 
-        { id: Date.now().toString(), sender: 'ai', text: "Sorry, I couldn't process your request right now. Try again!" }
-      ]);
+      const aiReply = await chatService.streamMessage({
+        message: cleanText,
+        history: priorMessages,
+        context,
+        sessionId,
+        onChunk: (partialText) => {
+          setMessages((prev) =>
+            prev.map((m) => (m.id === streamMsgId ? { ...m, text: partialText } : m))
+          );
+        },
+      });
+      if (aiReply.sessionId) setSessionId(aiReply.sessionId);
+      setMessages((prev) =>
+        prev.map((m) => (m.id === streamMsgId ? { ...aiReply, id: streamMsgId } : m))
+      );
+      setFollowups(aiReply.suggestedFollowups || []);
+    } catch (err) {
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === streamMsgId
+            ? {
+                ...m,
+                text: typeof err === 'string' ? err : "Sorry, I couldn't process your request right now.",
+              }
+            : m
+        )
+      );
     } finally {
       setLoading(false);
     }
   };
 
+  const handleSend = (e) => {
+    e.preventDefault();
+    if (!input.trim() || loading) return;
+    const text = input;
+    setInput('');
+    sendText(text);
+  };
+
   return (
-    <div 
+    <div
       style={{
         position: 'fixed',
         bottom: '5.8rem',
@@ -67,18 +90,18 @@ export const AIPopupWidget = ({ isOpen, onClose }) => {
         flexDirection: 'column',
         zIndex: 95,
         overflow: 'hidden',
-        animation: 'fadeInUp 0.2s ease-out'
+        animation: 'fadeInUp 0.2s ease-out',
       }}
     >
       {/* Widget Header */}
-      <div 
+      <div
         style={{
           padding: '0.85rem 1.15rem',
           background: 'linear-gradient(135deg, #0284c7, #0369a1)',
           color: '#ffffff',
           display: 'flex',
           alignItems: 'center',
-          justifyContent: 'space-between'
+          justifyContent: 'space-between',
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontWeight: 600, fontSize: '0.95rem' }}>
@@ -101,7 +124,7 @@ export const AIPopupWidget = ({ isOpen, onClose }) => {
               cursor: 'pointer',
               display: 'flex',
               alignItems: 'center',
-              justifyContent: 'center'
+              justifyContent: 'center',
             }}
           >
             <Maximize2 size={15} />
@@ -118,7 +141,7 @@ export const AIPopupWidget = ({ isOpen, onClose }) => {
               cursor: 'pointer',
               display: 'flex',
               alignItems: 'center',
-              justifyContent: 'center'
+              justifyContent: 'center',
             }}
           >
             <X size={16} />
@@ -127,36 +150,51 @@ export const AIPopupWidget = ({ isOpen, onClose }) => {
       </div>
 
       {/* Messages Scroll Area */}
-      <div 
+      <div
         style={{
           flex: 1,
           overflowY: 'auto',
           padding: '1rem',
           background: '#f8fafc',
           display: 'flex',
-          flexDirection: 'column'
+          flexDirection: 'column',
         }}
       >
         {messages.map((msg) => (
           <Message key={msg.id} message={msg} />
         ))}
+        {followups.length > 0 && !loading && (
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.35rem', marginTop: '0.25rem' }}>
+            {followups.map((item, i) => (
+              <button
+                key={i}
+                type="button"
+                onClick={() => sendText(item)}
+                className="btn btn-secondary btn-sm"
+                style={{ fontSize: '0.74rem', padding: '0.25rem 0.55rem' }}
+              >
+                {item}
+              </button>
+            ))}
+          </div>
+        )}
         {loading && <Loading text="CampusPilot AI is thinking..." />}
         <div ref={messagesEndRef} />
       </div>
 
       {/* Input Area */}
-      <form 
-        onSubmit={handleSend} 
+      <form
+        onSubmit={handleSend}
         style={{
           padding: '0.75rem 1rem',
           background: '#ffffff',
           borderTop: '1px solid #e2e8f0',
           display: 'flex',
           gap: '0.5rem',
-          alignItems: 'center'
+          alignItems: 'center',
         }}
       >
-        <input 
+        <input
           type="text"
           className="input-field"
           style={{ padding: '0.5rem 0.75rem', fontSize: '0.85rem' }}
@@ -166,8 +204,8 @@ export const AIPopupWidget = ({ isOpen, onClose }) => {
           disabled={loading}
           autoFocus
         />
-        <button 
-          type="submit" 
+        <button
+          type="submit"
           className="btn btn-primary"
           style={{ padding: '0.5rem 0.75rem', borderRadius: '6px' }}
           disabled={loading || !input.trim()}

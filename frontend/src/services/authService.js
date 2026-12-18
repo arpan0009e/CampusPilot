@@ -1,44 +1,46 @@
-import api from './api';
+import api, { extractApiError } from './api';
 
 export const authService = {
-  // Login user
+  // Login user and fetch profile from /auth/me
   login: async (email, password) => {
     try {
       const res = await api.post('/auth/login', { email, password });
-      if (res.data.access_token) {
-        localStorage.setItem('token', res.data.access_token);
-        localStorage.setItem('user', JSON.stringify(res.data.user));
+      const accessToken = res.data?.access_token;
+      if (!accessToken) {
+        throw new Error('Authentication token missing in server response');
       }
-      return res.data;
+      localStorage.setItem('token', accessToken);
+      const user = await authService.getMe();
+      return { user, access_token: accessToken };
     } catch (err) {
-      // Demo Fallback if backend is not running yet
-      // if (email && password) {
-      //   const mockUser = { id: 'demo-123', name: email.split('@')[0], email };
-      //   const mockToken = 'mock-jwt-token-123';
-      //   localStorage.setItem('token', mockToken);
-      //   localStorage.setItem('user', JSON.stringify(mockUser));
-      //   return { user: mockUser, token: mockToken };
-      // }
-      throw err.response?.data?.message || 'Login failed';
+      localStorage.removeItem('token');
+      localStorage.removeItem('user');
+      throw extractApiError(err, 'Login failed');
     }
   },
 
-  // Register user
-  register: async (name, email, password) => {
+  // Register user and sign in
+  register: async ({ name, email, password, department, semester, enrollment_id }) => {
     try {
-      const res = await api.post('/auth/register', { name, email, password });
-      return res.data;
+      await api.post('/auth/register', {
+        name,
+        email,
+        password,
+        department,
+        semester: semester || null,
+        enrollment_id: enrollment_id ? Number(enrollment_id) : null,
+      });
+      return await authService.login(email, password);
     } catch (err) {
-      // Demo Fallback
-      if (name && email) {
-        const mockUser = { id: 'demo-123', name, email };
-        const mockToken = 'mock-jwt-token-123';
-        localStorage.setItem('token', mockToken);
-        localStorage.setItem('user', JSON.stringify(mockUser));
-        return { user: mockUser, token: mockToken };
-      }
-      throw err.response?.data?.message || 'Registration failed';
+      throw extractApiError(err, 'Registration failed');
     }
+  },
+
+  // Fetch authenticated user profile
+  getMe: async () => {
+    const res = await api.get('/auth/me');
+    localStorage.setItem('user', JSON.stringify(res.data));
+    return res.data;
   },
 
   // Logout user
@@ -47,37 +49,45 @@ export const authService = {
     localStorage.removeItem('user');
   },
 
-  // Get stored user
+  // Get stored user safely
   getCurrentUser: () => {
-    const user = localStorage.getItem('user');
-    return user ? JSON.parse(user) : null;
+    const raw = localStorage.getItem('user');
+    if (!raw || raw === 'undefined') return null;
+    try {
+      return JSON.parse(raw);
+    } catch {
+      localStorage.removeItem('user');
+      return null;
+    }
   },
 
   // Update user profile
   updateProfile: async (updatedData) => {
     try {
       const res = await api.put('/auth/profile', updatedData);
-      if (res.data?.user) {
-        localStorage.setItem('user', JSON.stringify(res.data.user));
-        return res.data.user;
+      localStorage.setItem('user', JSON.stringify(res.data));
+      return res.data;
+    } catch (err) {
+      if (!err.response) {
+        const current = authService.getCurrentUser() || {};
+        const updated = { ...current, ...updatedData };
+        localStorage.setItem('user', JSON.stringify(updated));
+        return updated;
       }
-    } catch {
-      // Offline / fallback support
+      throw extractApiError(err, 'Failed to update profile');
     }
-    const current = authService.getCurrentUser() || {};
-    const updated = { ...current, ...updatedData };
-    localStorage.setItem('user', JSON.stringify(updated));
-    return updated;
   },
 
   // Change password
   changePassword: async (currentPassword, newPassword) => {
     try {
-      const res = await api.put('/auth/change-password', { currentPassword, newPassword });
+      const res = await api.put('/auth/change-password', {
+        current_password: currentPassword,
+        new_password: newPassword,
+      });
       return res.data;
-    } catch {
-      // Demo / fallback support
-      return { success: true, message: 'Password updated successfully' };
+    } catch (err) {
+      throw extractApiError(err, 'Failed to update password');
     }
-  }
+  },
 };

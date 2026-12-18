@@ -8,11 +8,39 @@ export const AuthProvider = ({ children }) => {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    const currentUser = authService.getCurrentUser();
-    if (currentUser) {
-      setUser(currentUser);
-    }
-    setLoading(false);
+    let active = true;
+
+    const initAuth = async () => {
+      const token = localStorage.getItem('token');
+      const storedUser = authService.getCurrentUser();
+      if (storedUser && active) {
+        setUser(storedUser);
+      }
+      if (token) {
+        try {
+          const freshUser = await authService.getMe();
+          if (active) setUser(freshUser);
+        } catch (err) {
+          if (err?.response?.status === 401 && active) {
+            authService.logout();
+            setUser(null);
+          }
+        }
+      }
+      if (active) setLoading(false);
+    };
+
+    const handleUnauthorized = () => {
+      setUser(null);
+    };
+
+    window.addEventListener('campuspilot:unauthorized', handleUnauthorized);
+    initAuth();
+
+    return () => {
+      active = false;
+      window.removeEventListener('campuspilot:unauthorized', handleUnauthorized);
+    };
   }, []);
 
   const login = async (email, password) => {
@@ -21,8 +49,8 @@ export const AuthProvider = ({ children }) => {
     return data;
   };
 
-  const register = async (name, email, password) => {
-    const data = await authService.register(name, email, password);
+  const register = async (payload) => {
+    const data = await authService.register(payload);
     setUser(data.user);
     return data;
   };
