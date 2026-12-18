@@ -177,5 +177,19 @@ Generates multiple-choice self-assessment questions with explanations.
 
 ---
 
-### 6. AI Service Status (`GET /api/chat/status`)
+### 6. AI Service Status (`GET /chat/status`)
 Checks whether Gemini API is active or running in offline mock fallback mode.
+
+### 7. Streaming Chat & Session History (`POST /chat/stream`, `GET /chat/sessions`, `DELETE /chat/sessions/{session_id}`)
+Streams assistant tokens over Server-Sent Events (`text/event-stream`) and persists user conversations per session in MongoDB.
+
+---
+
+## Core Resource Endpoints
+
+- **Health**: `GET /health`
+- **Auth**: `POST /auth/register`, `POST /auth/login`, `GET /auth/me`, `PUT /auth/profile`, `PUT /auth/change-password`
+- **Tasks**: `GET /tasks`, `POST /tasks`, `GET /tasks/{task_id}`, `PUT /tasks/{task_id}`, `DELETE /tasks/{task_id}` (supports `subject`, `focus_minutes`, `subtasks`)
+- **Notes**: `GET /notes`, `POST /notes`, `POST /notes/extract-text` (PDF, Word `.docx`, PowerPoint `.pptx`, text files), `GET /notes/{note_id}`, `PUT /notes/{note_id}`, `DELETE /notes/{note_id}` (supports `saved_summary`, `saved_flashcards`)
+- **Reminders**: `GET /reminders`, `POST /reminders`, `GET /reminders/{reminder_id}`, `PUT /reminders/{reminder_id}`, `DELETE /reminders/{reminder_id}`
+- **Subjects**: `GET /subjects`, `POST /subjects`, `GET /subjects/{subject_id}`, `PUT /subjects/{subject_id}`, `DELETE /subjects/{subject_id}`

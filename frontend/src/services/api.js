@@ -1,123 +1,47 @@
-/**
- * CampusPilot REST API Client
- * Communicates with FastAPI backend at http://localhost:8000
- */
+import axios from 'axios';
 
-const BASE_URL = 'http://localhost:8000';
+// Base Axios Client
+const api = axios.create({
+  baseURL: import.meta.env.VITE_API_URL || 'http://localhost:8000',
+  headers: {
+    'Content-Type': 'application/json',
+  },
+});
 
-class ApiClient {
-  constructor(baseUrl = BASE_URL) {
-    this.baseUrl = baseUrl;
+export function extractApiError(err, fallback = 'Request failed') {
+  const detail = err?.response?.data?.detail;
+  if (typeof detail === 'string') return detail;
+  if (Array.isArray(detail) && detail.length > 0) {
+    return detail.map((item) => item.msg || JSON.stringify(item)).join(', ');
   }
-
-  getToken() {
-    return localStorage.getItem('cp_token') || localStorage.getItem('token') || '';
-  }
-
-  setToken(token) {
-    if (token) {
-      localStorage.setItem('cp_token', token);
-      localStorage.setItem('token', token);
-    } else {
-      localStorage.removeItem('cp_token');
-      localStorage.removeItem('token');
-    }
-  }
-
-  async request(endpoint, options = {}) {
-    const url = `${this.baseUrl}${endpoint}`;
-    const headers = {
-      'Content-Type': 'application/json',
-      ...(options.headers || {}),
-    };
-
-    const token = this.getToken();
-    if (token && !headers['Authorization']) {
-      headers['Authorization'] = `Bearer ${token}`;
-    }
-
-    const config = {
-      ...options,
-      headers,
-    };
-
-    if (config.body && typeof config.body === 'object' && !(config.body instanceof FormData)) {
-      config.body = JSON.stringify(config.body);
-    }
-
-    try {
-      const response = await fetch(url, config);
-
-      if (response.status === 204) {
-        return null;
-      }
-
-      let data = null;
-      const contentType = response.headers.get('content-type');
-      if (contentType && contentType.includes('application/json')) {
-        data = await response.json();
-      } else {
-        const text = await response.text();
-        try {
-          data = JSON.parse(text);
-        } catch {
-          data = text;
-        }
-      }
-
-      if (!response.ok) {
-        if (response.status === 401) {
-          // If unauthorized and not on login/register endpoints, dispatch unauthorized event
-          if (!endpoint.includes('/auth/login') && !endpoint.includes('/auth/register')) {
-            window.dispatchEvent(new CustomEvent('campus:unauthorized'));
-          }
-        }
-
-        let errorMessage = 'Request failed';
-        if (data && typeof data === 'object') {
-          if (typeof data.detail === 'string') {
-            errorMessage = data.detail;
-          } else if (Array.isArray(data.detail)) {
-            // Pydantic validation error array
-            errorMessage = data.detail.map(d => `${d.loc ? d.loc.join('.') + ': ' : ''}${d.msg}`).join(', ');
-          } else if (data.message) {
-            errorMessage = data.message;
-          }
-        }
-        const error = new Error(errorMessage);
-        error.status = response.status;
-        error.data = data;
-        throw error;
-      }
-
-      return data;
-    } catch (err) {
-      if (err.name === 'TypeError' && err.message.includes('fetch')) {
-        const networkError = new Error('Cannot connect to CampusPilot backend at ' + this.baseUrl + '. Ensure FastAPI server is running on port 8000.');
-        networkError.status = 0;
-        networkError.isNetworkError = true;
-        throw networkError;
-      }
-      throw err;
-    }
-  }
-
-  get(endpoint, options = {}) {
-    return this.request(endpoint, { ...options, method: 'GET' });
-  }
-
-  post(endpoint, body, options = {}) {
-    return this.request(endpoint, { ...options, method: 'POST', body });
-  }
-
-  put(endpoint, body, options = {}) {
-    return this.request(endpoint, { ...options, method: 'PUT', body });
-  }
-
-  delete(endpoint, options = {}) {
-    return this.request(endpoint, { ...options, method: 'DELETE' });
-  }
+  return err?.response?.data?.message || err?.message || fallback;
 }
 
-export const api = new ApiClient();
+// Request Interceptor: Attach token if available
+api.interceptors.request.use(
+  (config) => {
+    const token = localStorage.getItem('token');
+    if (token) {
+      config.headers.Authorization = `Bearer ${token}`;
+    }
+    return config;
+  },
+  (error) => Promise.reject(error)
+);
+
+// Response Interceptor: Handle expired/invalid tokens
+api.interceptors.response.use(
+  (response) => response,
+  (error) => {
+    const url = error?.config?.url || '';
+    const isAuthAttempt = url.includes('/auth/login') || url.includes('/auth/register');
+    if (error?.response?.status === 401 && !isAuthAttempt) {
+      localStorage.removeItem('token');
+      localStorage.removeItem('user');
+      window.dispatchEvent(new Event('campuspilot:unauthorized'));
+    }
+    return Promise.reject(error);
+  }
+);
+
 export default api;

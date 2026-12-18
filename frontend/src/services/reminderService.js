@@ -1,156 +1,98 @@
-import api from './api.js';
+import api, { extractApiError } from './api';
 
-const DEFAULT_MOCK_REMINDERS = [
+const DEFAULT_REMINDERS = [
   {
-    id: 'rem-1',
-    user_id: 'demo-student',
-    title: 'Submit DBMS Lab Assignment',
-    description: 'PostgreSQL optimization queries and explain plan PDF',
-    reminder_time: new Date(Date.now() + 86400000 * 1).toISOString(),
+    id: '1',
+    title: 'Submit DBMS ER Diagram Draft',
+    description: 'Upload 3NF schema PDF to course portal',
+    reminder_time: '2026-12-18T11:00:00',
     is_completed: false,
   },
   {
-    id: 'rem-2',
-    user_id: 'demo-student',
-    title: 'Operating Systems Class Quiz',
-    description: 'Chapters 3 & 4: CPU Scheduling and Synchronization',
-    reminder_time: new Date(Date.now() + 86400000 * 3).toISOString(),
+    id: '2',
+    title: 'Operating Systems Lab Viva Prep',
+    description: 'Review semaphore deadlocks and mutex code',
+    reminder_time: '2026-12-19T16:30:00',
     is_completed: false,
   },
   {
-    id: 'rem-3',
-    user_id: 'demo-student',
-    title: 'Register for Hackathon',
-    description: 'Form submission with team members list and project concept',
-    reminder_time: new Date(Date.now() - 86400000 * 1).toISOString(),
+    id: '3',
+    title: 'Computer Networks Project Checkpoint',
+    description: 'Demo TCP echo server with Dr. Kulkarni',
+    reminder_time: '2026-12-20T14:00:00',
+    is_completed: false,
+  },
+  {
+    id: '4',
+    title: 'Upload Technical Writing Abstract',
+    description: 'Submitted 250-word abstract on portal',
+    reminder_time: '2026-12-15T16:00:00',
     is_completed: true,
   },
 ];
 
-function getLocalReminders() {
-  try {
-    const raw = localStorage.getItem('cp_offline_reminders');
-    if (!raw) {
-      localStorage.setItem('cp_offline_reminders', JSON.stringify(DEFAULT_MOCK_REMINDERS));
-      return DEFAULT_MOCK_REMINDERS;
-    }
-    return JSON.parse(raw);
-  } catch {
-    return DEFAULT_MOCK_REMINDERS;
+function normalizeReminderPayload(data) {
+  const payload = { ...data };
+  if (payload.dateTime !== undefined && payload.reminder_time === undefined) {
+    payload.reminder_time = payload.dateTime;
+    delete payload.dateTime;
   }
-}
-
-function saveLocalReminders(reminders) {
-  try {
-    localStorage.setItem('cp_offline_reminders', JSON.stringify(reminders));
-  } catch {
-    // Ignore storage errors
-  }
+  return payload;
 }
 
 export const reminderService = {
-  /**
-   * Fetch all reminders
-   */
   getReminders: async () => {
     try {
-      const data = await api.get('/reminders');
-      return Array.isArray(data) ? data : [];
+      const res = await api.get('/reminders');
+      return res.data;
     } catch (err) {
-      if (err.isNetworkError || err.status === 401) {
-        return getLocalReminders();
+      if (err.response) throw extractApiError(err, 'Failed to load reminders');
+      const saved = localStorage.getItem('cp_reminders');
+      if (!saved) {
+        localStorage.setItem('cp_reminders', JSON.stringify(DEFAULT_REMINDERS));
+        return DEFAULT_REMINDERS;
       }
-      throw err;
+      return JSON.parse(saved);
     }
   },
 
-  /**
-   * Create a new reminder
-   * @param {Object} data - { title, description, reminder_time }
-   */
   createReminder: async (data) => {
-    const payload = {
-      title: data.title.trim(),
-      description: data.description ? data.description.trim() : null,
-      reminder_time: new Date(data.reminder_time).toISOString(),
-    };
-
+    const payload = normalizeReminderPayload(data);
     try {
       const res = await api.post('/reminders', payload);
-      return res;
+      return res.data;
     } catch (err) {
-      if (err.isNetworkError || err.status === 401) {
-        const list = getLocalReminders();
-        const newItem = {
-          ...payload,
-          id: 'rem-' + Date.now(),
-          user_id: 'current-user',
-          is_completed: false,
-        };
-        const updated = [newItem, ...list];
-        saveLocalReminders(updated);
-        return newItem;
-      }
-      throw err;
+      if (err.response) throw extractApiError(err, 'Failed to create reminder');
+      const list = await reminderService.getReminders();
+      const newItem = { ...payload, id: Date.now().toString(), is_completed: false };
+      const updated = [newItem, ...list];
+      localStorage.setItem('cp_reminders', JSON.stringify(updated));
+      return newItem;
     }
   },
 
-  /**
-   * Get single reminder by ID
-   */
-  getReminder: async (id) => {
-    try {
-      return await api.get(`/reminders/${id}`);
-    } catch (err) {
-      if (err.isNetworkError || err.status === 401) {
-        const list = getLocalReminders();
-        return list.find(r => r.id === id) || null;
-      }
-      throw err;
-    }
-  },
-
-  /**
-   * Update reminder by ID
-   */
   updateReminder: async (id, updates) => {
-    const payload = {};
-    if (updates.title !== undefined) payload.title = updates.title.trim();
-    if (updates.description !== undefined) payload.description = updates.description ? updates.description.trim() : null;
-    if (updates.reminder_time !== undefined) payload.reminder_time = new Date(updates.reminder_time).toISOString();
-    if (updates.is_completed !== undefined) payload.is_completed = Boolean(updates.is_completed);
-
+    const payload = normalizeReminderPayload(updates);
     try {
       const res = await api.put(`/reminders/${id}`, payload);
-      return res;
+      return res.data;
     } catch (err) {
-      if (err.isNetworkError || err.status === 401) {
-        const list = getLocalReminders();
-        const updated = list.map(r => (r.id === id ? { ...r, ...payload } : r));
-        saveLocalReminders(updated);
-        return updated.find(r => r.id === id);
-      }
-      throw err;
+      if (err.response) throw extractApiError(err, 'Failed to update reminder');
+      const list = await reminderService.getReminders();
+      const updated = list.map((r) => (r.id === id ? { ...r, ...payload } : r));
+      localStorage.setItem('cp_reminders', JSON.stringify(updated));
+      return updated.find((r) => r.id === id);
     }
   },
 
-  /**
-   * Delete reminder by ID
-   */
   deleteReminder: async (id) => {
     try {
       await api.delete(`/reminders/${id}`);
-      return true;
     } catch (err) {
-      if (err.isNetworkError || err.status === 401) {
-        const list = getLocalReminders();
-        const updated = list.filter(r => r.id !== id);
-        saveLocalReminders(updated);
-        return true;
-      }
-      throw err;
+      if (err.response) throw extractApiError(err, 'Failed to delete reminder');
+      const list = await reminderService.getReminders();
+      const updated = list.filter((r) => r.id !== id);
+      localStorage.setItem('cp_reminders', JSON.stringify(updated));
     }
   },
 };
-
-export default reminderService;

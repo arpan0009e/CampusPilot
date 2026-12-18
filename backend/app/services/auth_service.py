@@ -1,12 +1,17 @@
 from datetime import datetime, timedelta, timezone
 
 import bcrypt
+from bson import ObjectId
 from fastapi import HTTPException, status
 from jose import jwt
 
 from backend.app.config import settings
 from backend.app.database.connection import get_database
 from backend.app.models.user import User
+
+
+def _normalize_email(email: str) -> str:
+    return email.strip().lower()
 
 
 # Hash a password
@@ -21,10 +26,12 @@ def hash_password(password: str) -> str:
 
 # Verify a password against its stored hash
 def verify_password(password: str, hashed_password: str) -> bool:
-    password_bytes = password.encode("utf-8")
-    hashed_bytes = hashed_password.encode("utf-8")
-
-    return bcrypt.checkpw(password_bytes, hashed_bytes)
+    try:
+        password_bytes = password.encode("utf-8")
+        hashed_bytes = hashed_password.encode("utf-8")
+        return bcrypt.checkpw(password_bytes, hashed_bytes)
+    except ValueError:
+        return False
 
 
 # Create a JWT access token
@@ -75,7 +82,8 @@ def decode_access_token(token: str) -> str:
 # Find a user by email
 async def get_user_by_email(email: str):
     database = get_database()
-    user_data = await database["users"].find_one({"email": email})
+    normalized_email = _normalize_email(email)
+    user_data = await database["users"].find_one({"email": normalized_email})
 
     if user_data is None:
         return None
@@ -89,9 +97,10 @@ async def get_user_by_email(email: str):
 async def register_user(user_data):
     database = get_database()
     users_collection = database["users"]
+    normalized_email = _normalize_email(user_data.email)
 
     existing_user = await users_collection.find_one(
-        {"email": user_data.email}
+        {"email": normalized_email}
     )
 
     if existing_user:
@@ -100,10 +109,10 @@ async def register_user(user_data):
     hashed_password = hash_password(user_data.password)
 
     user = User(
-        name=user_data.name,
-        email=user_data.email,
-        department=user_data.department,
-        semester=user_data.semester,
+        name=user_data.name.strip(),
+        email=normalized_email,
+        department=user_data.department.strip(),
+        semester=user_data.semester.strip() if user_data.semester else None,
         enrollment_id=user_data.enrollment_id,
         hashed_password=hashed_password,
         is_active=True,
@@ -116,6 +125,61 @@ async def register_user(user_data):
     user.id = str(result.inserted_id)
 
     return user
+
+
+# Update an existing user's profile
+async def update_user_profile(user_id: str, update_data):
+    if not ObjectId.is_valid(user_id):
+        raise ValueError("Invalid user ID")
+
+    database = get_database()
+    users_collection = database["users"]
+
+    fields = update_data.model_dump(exclude_unset=True)
+    if "email" in fields and fields["email"] is not None:
+        normalized_email = _normalize_email(fields["email"])
+        existing = await users_collection.find_one(
+            {"email": normalized_email, "_id": {"$ne": ObjectId(user_id)}}
+        )
+        if existing:
+            raise ValueError("Email is already in use")
+        fields["email"] = normalized_email
+
+    for text_field in ("name", "department", "semester"):
+        if text_field in fields and isinstance(fields[text_field], str):
+            fields[text_field] = fields[text_field].strip()
+
+    if fields:
+        await users_collection.update_one(
+            {"_id": ObjectId(user_id)},
+            {"$set": fields},
+        )
+
+    user_data = await users_collection.find_one({"_id": ObjectId(user_id)})
+    if user_data is None:
+        return None
+    user_data["_id"] = str(user_data["_id"])
+    return User.model_validate(user_data)
+
+
+# Change password for an authenticated user
+async def change_user_password(
+    user: User,
+    current_password: str,
+    new_password: str,
+):
+    if not verify_password(current_password, user.hashed_password):
+        raise ValueError("Current password is incorrect")
+
+    if not ObjectId.is_valid(user.id):
+        raise ValueError("Invalid user ID")
+
+    database = get_database()
+    new_hash = hash_password(new_password)
+    await database["users"].update_one(
+        {"_id": ObjectId(user.id)},
+        {"$set": {"hashed_password": new_hash}},
+    )
 
 
 # Authenticate an existing user

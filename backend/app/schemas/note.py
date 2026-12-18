@@ -4,7 +4,7 @@ Author: Ankita (AI Integration) & Backend Team
 """
 
 from datetime import datetime
-from typing import List, Literal, Optional
+from typing import Any, Dict, List, Literal, Optional
 from pydantic import BaseModel, ConfigDict, Field
 
 
@@ -22,6 +22,8 @@ class NoteUpdate(BaseModel):
     topic: Optional[str] = None
     title: Optional[str] = None
     content: Optional[str] = None
+    saved_summary: Optional[Dict[str, Any]] = None
+    saved_flashcards: Optional[List[Dict[str, Any]]] = None
 
 
 class NoteResponse(BaseModel):
@@ -30,6 +32,8 @@ class NoteResponse(BaseModel):
     topic: str
     title: str
     content: str
+    saved_summary: Optional[Dict[str, Any]] = None
+    saved_flashcards: List[Dict[str, Any]] = Field(default_factory=list)
 
 # ==========================================
 # AI-Related Note Schemas (AI Integration)

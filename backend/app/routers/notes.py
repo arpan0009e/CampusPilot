@@ -1,4 +1,6 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from pathlib import Path
+
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
 
 from backend.app.models.user import User
 from backend.app.schemas.note import (
@@ -10,6 +12,7 @@ from backend.app.services.auth_dependency import get_current_user
 from backend.app.services.note_service import (
     create_note,
     delete_note,
+    extract_text_from_upload,
     get_note,
     get_user_notes,
     update_note,
@@ -20,6 +23,18 @@ router = APIRouter(
     prefix="/notes",
     tags=["Notes"],
 )
+
+
+def _to_note_response(note) -> NoteResponse:
+    return NoteResponse(
+        id=note.id,
+        user_id=note.user_id,
+        topic=note.topic,
+        title=note.title,
+        content=note.content,
+        saved_summary=note.saved_summary,
+        saved_flashcards=note.saved_flashcards or [],
+    )
 
 
 @router.post(
@@ -36,13 +51,7 @@ async def create_new_note(
         current_user.id,
     )
 
-    return NoteResponse(
-        id=note.id,
-        user_id=note.user_id,
-        topic=note.topic,
-        title=note.title,
-        content=note.content,
-    )
+    return _to_note_response(note)
 
 
 @router.get(
@@ -54,16 +63,7 @@ async def get_notes(
 ):
     notes = await get_user_notes(current_user.id)
 
-    return [
-        NoteResponse(
-            id=note.id,
-            user_id=note.user_id,
-            topic=note.topic,
-            title=note.title,
-            content=note.content,
-        )
-        for note in notes
-    ]
+    return [_to_note_response(note) for note in notes]
 
 
 @router.get(
@@ -85,13 +85,7 @@ async def get_single_note(
             detail="Note not found",
         )
 
-    return NoteResponse(
-        id=note.id,
-        user_id=note.user_id,
-        topic=note.topic,
-        title=note.title,
-        content=note.content,
-    )
+    return _to_note_response(note)
 
 
 @router.put(
@@ -115,13 +109,7 @@ async def update_existing_note(
             detail="Note not found",
         )
 
-    return NoteResponse(
-        id=note.id,
-        user_id=note.user_id,
-        topic=note.topic,
-        title=note.title,
-        content=note.content,
-    )
+    return _to_note_response(note)
 
 
 @router.delete(
@@ -142,3 +130,29 @@ async def delete_existing_note(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Note not found",
         )
+
+
+@router.post("/extract-text")
+async def extract_note_text_from_file(
+    file: UploadFile = File(...),
+    current_user: User = Depends(get_current_user),
+):
+    raw_bytes = await file.read()
+    try:
+        content = extract_text_from_upload(file.filename or "upload.txt", raw_bytes)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+        )
+    except Exception:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Could not parse the uploaded file. Please ensure it is a valid document.",
+        )
+
+    return {
+        "filename": file.filename,
+        "suggested_title": Path(file.filename or "Imported Note").stem,
+        "content": content,
+    }

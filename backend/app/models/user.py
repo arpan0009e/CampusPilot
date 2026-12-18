@@ -12,8 +12,9 @@ class User(BaseModel):
     name: str
     email: EmailStr
     department: str
-    semester : Optional[str] = None
-    enrollment_id : Optional[int] = None
+    semester: Optional[str] = None
+    enrollment_id: Optional[int] = None
+    avatar: Optional[str] = None
     hashed_password: str
     is_active: bool = True
 

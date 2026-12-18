@@ -1,172 +1,183 @@
-import api from './api.js';
+import api, { extractApiError } from './api';
 
-const DEFAULT_MOCK_TASKS = [
+const DEFAULT_TASKS = [
   {
-    id: 'mock-1',
-    user_id: 'demo-student',
-    title: 'Complete Database Assignment 2',
-    description: 'Write B-Tree index queries and optimize execution plans in PostgreSQL',
+    id: '1',
+    title: 'Finish Database Normalization & ER Diagram',
+    subject: 'CS304',
+    priority: 'high',
+    status: 'in_progress',
+    due_date: '2026-12-19T18:00:00',
+    description: 'Convert schema to 3NF and document foreign key constraints for Lab 4.',
+    focus_minutes: 50,
+    subtasks: [
+      { title: 'Identify functional dependencies', completed: true, estimated_minutes: 20 },
+      { title: 'Normalize tables to 3NF', completed: true, estimated_minutes: 30 },
+      { title: 'Export final ER diagram PDF', completed: false, estimated_minutes: 15 },
+    ],
+  },
+  {
+    id: '2',
+    title: 'Operating Systems Lab 5: Process Synchronization',
+    subject: 'CS301',
+    priority: 'high',
     status: 'pending',
-    priority: 'high',
-    due_date: new Date(Date.now() + 86400000 * 2).toISOString(),
+    due_date: '2026-12-20T23:59:00',
+    description: 'Implement producer-consumer using mutexes and POSIX semaphores in C.',
+    focus_minutes: 25,
+    subtasks: [
+      { title: 'Review semaphore wait/signal semantics', completed: true, estimated_minutes: 20 },
+      { title: 'Implement bounded buffer ring', completed: false, estimated_minutes: 45 },
+      { title: 'Test multi-threaded race conditions', completed: false, estimated_minutes: 25 },
+      { title: 'Write brief lab observations', completed: false, estimated_minutes: 15 },
+    ],
   },
   {
-    id: 'mock-2',
-    user_id: 'demo-student',
-    title: 'Operating Systems - Process Scheduling',
-    description: 'Implement Round Robin and Shortest Job First scheduling simulation in C++',
+    id: '3',
+    title: 'Calculus III Problem Set #6',
+    subject: 'MA202',
+    priority: 'high',
+    status: 'pending',
+    due_date: '2026-12-17T17:00:00',
+    description: 'Complete vector fields, line integrals, and Green theorem exercises (1-12).',
+    focus_minutes: 0,
+    subtasks: [],
+  },
+  {
+    id: '4',
+    title: 'Computer Networks: Socket Programming Assignment',
+    subject: 'CS310',
+    priority: 'medium',
     status: 'in_progress',
-    priority: 'high',
-    due_date: new Date(Date.now() + 86400000 * 4).toISOString(),
+    due_date: '2026-12-22T18:00:00',
+    description: 'Build a multi-client TCP chat echo server and verify packet framing.',
+    focus_minutes: 75,
+    subtasks: [
+      { title: 'Set up TCP listener and client threads', completed: true, estimated_minutes: 40 },
+      { title: 'Handle graceful client disconnect', completed: true, estimated_minutes: 20 },
+      { title: 'Document protocol message format', completed: false, estimated_minutes: 20 },
+    ],
   },
   {
-    id: 'mock-3',
-    user_id: 'demo-student',
-    title: 'Revise Computer Networks Chapter 4',
-    description: 'Transport layer protocols: TCP vs UDP headers, congestion control window',
+    id: '5',
+    title: 'Prepare Slides for Software Engineering Sprint Review',
+    subject: 'CS308',
+    priority: 'medium',
+    status: 'pending',
+    due_date: '2026-12-23T15:00:00',
+    description: 'Summarize architecture diagram, API endpoints, and test coverage metrics.',
+    focus_minutes: 0,
+    subtasks: [],
+  },
+  {
+    id: '6',
+    title: 'Review Lecture Notes on B+ Trees & Indexing',
+    subject: 'CS304',
+    priority: 'low',
+    status: 'pending',
+    due_date: '2026-12-25T20:00:00',
+    description: 'Go through node splitting examples and generate flashcards for midterm prep.',
+    focus_minutes: 0,
+    subtasks: [],
+  },
+  {
+    id: '7',
+    title: 'Submit Technical Writing Abstract Draft',
+    subject: 'HS201',
+    priority: 'medium',
     status: 'completed',
-    priority: 'medium',
-    due_date: new Date(Date.now() - 86400000).toISOString(),
+    due_date: '2026-12-15T17:00:00',
+    description: 'Finalize 250-word abstract and IEEE citations for seminar paper.',
+    focus_minutes: 50,
+    subtasks: [],
   },
   {
-    id: 'mock-4',
-    user_id: 'demo-student',
-    title: 'CampusPilot Minor Project Frontend',
-    description: 'Recreate frontend in clean modern HTML, CSS, JavaScript connecting with FastAPI',
-    status: 'in_progress',
-    priority: 'medium',
-    due_date: new Date(Date.now() + 86400000 * 5).toISOString(),
+    id: '8',
+    title: 'Solve Discrete Math Graph Theory Practice Sheet',
+    subject: 'MA204',
+    priority: 'low',
+    status: 'completed',
+    due_date: '2026-12-16T18:00:00',
+    description: 'Review Dijkstra, MST, and planar graph proofs before quiz.',
+    focus_minutes: 25,
+    subtasks: [],
   },
 ];
 
-function getLocalTasks() {
-  try {
-    const raw = localStorage.getItem('cp_offline_tasks');
-    if (!raw) {
-      localStorage.setItem('cp_offline_tasks', JSON.stringify(DEFAULT_MOCK_TASKS));
-      return DEFAULT_MOCK_TASKS;
-    }
-    return JSON.parse(raw);
-  } catch {
-    return DEFAULT_MOCK_TASKS;
+function normalizeTaskPayload(data) {
+  const payload = { ...data };
+  if (payload.priority) payload.priority = String(payload.priority).toLowerCase();
+  if (payload.status) payload.status = String(payload.status).toLowerCase();
+  if (payload.dueDate !== undefined) {
+    payload.due_date = payload.dueDate || null;
+    delete payload.dueDate;
   }
-}
-
-function saveLocalTasks(tasks) {
-  try {
-    localStorage.setItem('cp_offline_tasks', JSON.stringify(tasks));
-  } catch {
-    // Ignore storage errors
+  if (payload.due_date === '') payload.due_date = null;
+  if (payload.due_date && /^\d{4}-\d{2}-\d{2}$/.test(payload.due_date)) {
+    payload.due_date = `${payload.due_date}T23:59:00`;
   }
+  return payload;
 }
 
 export const taskService = {
-  /**
-   * Fetch all tasks for logged in user
-   */
   getTasks: async () => {
     try {
-      const data = await api.get('/tasks');
-      return Array.isArray(data) ? data : [];
+      const res = await api.get('/tasks');
+      return res.data;
     } catch (err) {
-      if (err.isNetworkError || err.status === 401) {
-        return getLocalTasks();
+      if (err.response) throw extractApiError(err, 'Failed to load tasks');
+      const saved = localStorage.getItem('cp_tasks');
+      if (!saved) {
+        localStorage.setItem('cp_tasks', JSON.stringify(DEFAULT_TASKS));
+        return DEFAULT_TASKS;
       }
-      throw err;
+      return JSON.parse(saved);
     }
   },
 
-  /**
-   * Create a new task
-   * @param {Object} taskData - { title, description, priority, due_date, status }
-   */
   createTask: async (taskData) => {
-    const payload = {
-      title: taskData.title.trim(),
-      description: taskData.description ? taskData.description.trim() : null,
-      priority: (taskData.priority || 'medium').toLowerCase(),
-      status: (taskData.status || 'pending').toLowerCase(),
-      due_date: taskData.due_date ? new Date(taskData.due_date).toISOString() : null,
-    };
-
+    const payload = normalizeTaskPayload(taskData);
     try {
-      const data = await api.post('/tasks', payload);
-      return data;
+      const res = await api.post('/tasks', payload);
+      return res.data;
     } catch (err) {
-      if (err.isNetworkError || err.status === 401) {
-        const tasks = getLocalTasks();
-        const newTask = {
-          ...payload,
-          id: 'task-' + Date.now(),
-          user_id: 'current-user',
-        };
-        const updated = [newTask, ...tasks];
-        saveLocalTasks(updated);
-        return newTask;
-      }
-      throw err;
+      if (err.response) throw extractApiError(err, 'Failed to create task');
+      const tasks = await taskService.getTasks();
+      const newTask = {
+        ...payload,
+        id: Date.now().toString(),
+        status: payload.status || 'pending',
+        priority: payload.priority || 'medium',
+        subtasks: payload.subtasks || [],
+      };
+      const updated = [newTask, ...tasks];
+      localStorage.setItem('cp_tasks', JSON.stringify(updated));
+      return newTask;
     }
   },
 
-  /**
-   * Get single task by ID
-   */
-  getTask: async (id) => {
+  updateTask: async (id, updates) => {
+    const payload = normalizeTaskPayload(updates);
     try {
-      return await api.get(`/tasks/${id}`);
+      const res = await api.put(`/tasks/${id}`, payload);
+      return res.data;
     } catch (err) {
-      if (err.isNetworkError || err.status === 401) {
-        const tasks = getLocalTasks();
-        return tasks.find(t => t.id === id) || null;
-      }
-      throw err;
+      if (err.response) throw extractApiError(err, 'Failed to update task');
+      const tasks = await taskService.getTasks();
+      const updated = tasks.map((t) => (t.id === id ? { ...t, ...payload } : t));
+      localStorage.setItem('cp_tasks', JSON.stringify(updated));
+      return updated.find((t) => t.id === id);
     }
   },
 
-  /**
-   * Update task by ID
-   */
-  updateTask: async (id, taskData) => {
-    const payload = {};
-    if (taskData.title !== undefined) payload.title = taskData.title.trim();
-    if (taskData.description !== undefined) payload.description = taskData.description ? taskData.description.trim() : null;
-    if (taskData.priority !== undefined) payload.priority = taskData.priority.toLowerCase();
-    if (taskData.status !== undefined) payload.status = taskData.status.toLowerCase();
-    if (taskData.due_date !== undefined) {
-      payload.due_date = taskData.due_date ? new Date(taskData.due_date).toISOString() : null;
-    }
-
-    try {
-      const data = await api.put(`/tasks/${id}`, payload);
-      return data;
-    } catch (err) {
-      if (err.isNetworkError || err.status === 401) {
-        const tasks = getLocalTasks();
-        const updated = tasks.map(t => (t.id === id ? { ...t, ...payload } : t));
-        saveLocalTasks(updated);
-        return updated.find(t => t.id === id);
-      }
-      throw err;
-    }
-  },
-
-  /**
-   * Delete task by ID
-   */
   deleteTask: async (id) => {
     try {
       await api.delete(`/tasks/${id}`);
-      return true;
     } catch (err) {
-      if (err.isNetworkError || err.status === 401) {
-        const tasks = getLocalTasks();
-        const updated = tasks.filter(t => t.id !== id);
-        saveLocalTasks(updated);
-        return true;
-      }
-      throw err;
+      if (err.response) throw extractApiError(err, 'Failed to delete task');
+      const tasks = await taskService.getTasks();
+      const updated = tasks.filter((t) => t.id !== id);
+      localStorage.setItem('cp_tasks', JSON.stringify(updated));
     }
   },
 };
-
-export default taskService;
